@@ -26,6 +26,8 @@ export interface Settings {
   mode: Mode;
   check_model: string;
   rewrite_model: string;
+  hotkey: string;
+  selection_button: boolean;
 }
 
 export interface SettingsView {
@@ -55,6 +57,7 @@ export const api = {
   testApiKey: (key?: string) => invoke<void>("test_api_key", { key: key ?? null }),
   setAutostart: (enabled: boolean) => invoke<boolean>("set_autostart", { enabled }),
   openSettings: () => invoke<void>("open_settings"),
+  setHotkey: (hotkey: string) => invoke<string>("set_hotkey", { hotkey }),
 };
 
 /** Tauri returns command errors as plain strings. */

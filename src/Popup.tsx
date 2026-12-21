@@ -233,7 +233,7 @@ export default function Popup() {
         {empty && (
           <div className="empty">
             <p className="big">Highlight some text first.</p>
-            <p>Select text in any app, then press Ctrl+Shift+G.</p>
+            <p>Select text in any app, then click the TONIQ button or press your TONIQ hotkey.</p>
           </div>
         )}
 

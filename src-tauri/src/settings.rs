@@ -16,7 +16,13 @@ pub struct Settings {
     pub check_model: String,
     /// Stronger model for rewrites
     pub rewrite_model: String,
+    /// Global hotkey, for example "ctrl+shift+g"
+    pub hotkey: String,
+    /// Show the small TONIQ button after you highlight text
+    pub selection_button: bool,
 }
+
+pub const DEFAULT_HOTKEY: &str = "ctrl+shift+g";
 
 impl Default for Settings {
     fn default() -> Self {
@@ -24,6 +30,8 @@ impl Default for Settings {
             mode: "general".into(),
             check_model: "claude-haiku-5-5".into(),
             rewrite_model: "claude-sonnet-5-5".into(),
+            hotkey: DEFAULT_HOTKEY.into(),
+            selection_button: true,
         }
     }
 }

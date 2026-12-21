@@ -34,6 +34,21 @@
         "visible": false,
         "resizable": false,
         "center": true
+      },
+      {
+        "label": "bubble",
+        "title": "TONIQ button",
+        "url": "index.html",
+        "width": 38,
+        "height": 38,
+        "visible": false,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "focus": false,
+        "shadow": false,
+        "transparent": true
       }
     ],
     "security": {
@@ -42,7 +57,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": [
+      "nsis",
+      "msi"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

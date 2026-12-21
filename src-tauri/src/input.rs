@@ -43,11 +43,15 @@ mod platform {
     }
 
     /// Wait (briefly) until the hotkey keys are released, so our Ctrl+C is
-    /// not read as Ctrl+Shift+C by the other app.
+    /// not read as something like Ctrl+Shift+C by the other app. The hotkey can
+    /// be changed, so this checks every keyboard key, not just G.
     pub fn wait_for_keys_released() {
-        let keys = [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VIRTUAL_KEY(0x47)];
+        let any_down = || {
+            [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].iter().any(|k| is_down(*k))
+                || (0x08u16..=0xFE).any(|vk| is_down(VIRTUAL_KEY(vk)))
+        };
         let start = Instant::now();
-        while keys.iter().any(|k| is_down(*k)) && start.elapsed() < Duration::from_millis(900) {
+        while any_down() && start.elapsed() < Duration::from_millis(900) {
             thread::sleep(Duration::from_millis(10));
         }
     }

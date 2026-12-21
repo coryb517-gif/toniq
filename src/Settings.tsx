@@ -7,11 +7,44 @@ export default function SettingsPage() {
   const [showKey, setShowKey] = useState(false);
   const [status, setStatus] = useState<{ kind: "ok" | "err" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [hotkeyStatus, setHotkeyStatus] = useState<{ kind: "ok" | "err" | "info"; text: string } | null>(null);
 
   const load = () => api.getSettings().then(setView).catch((e) => setStatus({ kind: "err", text: errorText(e) }));
   useEffect(() => {
     load();
   }, []);
+
+  // While recording, the next key combo pressed becomes the new hotkey.
+  useEffect(() => {
+    if (!recording) return;
+    const onKey = async (e: KeyboardEvent) => {
+      e.preventDefault();
+      if (e.key === "Escape") {
+        setRecording(false);
+        setHotkeyStatus(null);
+        return;
+      }
+      const key = keyName(e.code);
+      if (!key) return; // only a modifier so far; wait for the main key
+      if (!e.ctrlKey && !e.altKey && !e.metaKey) {
+        setHotkeyStatus({ kind: "err", text: "Include Ctrl, Alt or Win, like Ctrl+Shift+Space." });
+        return;
+      }
+      const parts = [e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift", e.metaKey && "super", key];
+      const combo = parts.filter(Boolean).join("+");
+      setRecording(false);
+      try {
+        const label = await api.setHotkey(combo);
+        setView((v) => (v ? { ...v, hotkey: label, settings: { ...v.settings, hotkey: combo } } : v));
+        setHotkeyStatus({ kind: "ok", text: `Hotkey changed to ${label}.` });
+      } catch (err) {
+        setHotkeyStatus({ kind: "err", text: errorText(err) });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [recording]);
 
   if (!view) return <div className="settings">Loading…</div>;
   const s = view.settings;
@@ -81,9 +114,39 @@ export default function SettingsPage() {
       <section className="card how">
         <b>How to use it</b>
         <p>
-          Highlight text in any app, press <kbd>{view.hotkey}</kbd>, review the fixes, then press <kbd>Enter</kbd> to
-          put the new text back.
+          Highlight text in any app, then click the round TONIQ button that pops up next to it, or press{" "}
+          <kbd>{view.hotkey}</kbd>. Review the fixes, then press <kbd>Enter</kbd> to put the new text back.
         </p>
+      </section>
+
+      <section className="card">
+        <label className="label">Hotkey</label>
+        <div className="hotkey-row">
+          <kbd className={recording ? "current recording" : "current"}>
+            {recording ? "Press your new keys…" : view.hotkey}
+          </kbd>
+          <button
+            className="small"
+            onClick={() => {
+              setHotkeyStatus(recording ? null : { kind: "info", text: "Press the keys you want. Esc cancels." });
+              setRecording(!recording);
+            }}
+          >
+            {recording ? "Cancel" : "Change"}
+          </button>
+        </div>
+        <p className="muted small">
+          Ctrl+Shift+G also flags emails in Outlook. If you use that, try something like Ctrl+Shift+Space or Ctrl+Alt+T.
+        </p>
+        {hotkeyStatus && <p className={`status ${hotkeyStatus.kind}`}>{hotkeyStatus.text}</p>}
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={s.selection_button}
+            onChange={() => update({ selection_button: !s.selection_button })}
+          />
+          Show the TONIQ button when I highlight text
+        </label>
       </section>
 
       <section className="card">
@@ -158,4 +221,12 @@ export default function SettingsPage() {
       </p>
     </div>
   );
+}
+
+/** Turn a browser key code into a hotkey key name, or null for a modifier on its own. */
+function keyName(code: string): string | null {
+  if (/^(Control|Shift|Alt|Meta|OS)(Left|Right)?$/.test(code)) return null;
+  if (code.startsWith("Key")) return code.slice(3).toLowerCase();
+  if (code.startsWith("Digit")) return code.slice(5);
+  return code.toLowerCase();
 }

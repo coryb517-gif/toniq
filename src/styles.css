@@ -133,3 +133,18 @@ input:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-colo
 .toggle input { width: auto; }
 kbd { background: #fff; border: 1px solid #a7f3d0; border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; font-family: inherit; font-size: 12px; }
 .foot-note { text-align: center; padding-bottom: 6px; }
+
+/* ---------- TONIQ button shown after highlighting ---------- */
+html.bubble-page, html.bubble-page body, html.bubble-page #root { background: transparent; }
+.bubble {
+  width: 34px; height: 34px; margin: 2px; border-radius: 50%;
+  background: #fff; border: 1px solid var(--line);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.bubble .logo-dot { width: 12px; height: 12px; }
+
+/* ---------- hotkey recorder ---------- */
+.hotkey-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.hotkey-row kbd.current { font-size: 14px; padding: 4px 10px; }
+.hotkey-row kbd.recording { outline: 2px solid var(--accent-soft); }

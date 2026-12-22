@@ -1,7 +1,7 @@
 {
   "name": "toniq",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "TONIQ by CDB Logic: highlight text anywhere on Windows, press a hotkey, get grammar, clarity and tone fixes from Claude.",
   "type": "module",
   "license": "MIT",

@@ -1,6 +1,6 @@
 [package]
 name = "toniq"
-version = "0.1.0"
+version = "0.2.0"
 description = "TONIQ by CDB Logic: hotkey grammar, clarity and tone coaching powered by Claude"
 authors = ["CDB Logic"]
 license = "MIT"

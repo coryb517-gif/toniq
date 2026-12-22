@@ -1,7 +1,9 @@
 //! TONIQ by CDB Logic.
-//! Highlight text in any Windows app, press Ctrl+Shift+G, and get grammar,
-//! clarity and tone coaching from Claude. Press Enter to put the fix back.
+//! Highlight text in any Windows app, then click the TONIQ button or press the
+//! hotkey (Ctrl+Shift+G unless you change it), and get grammar, clarity and tone
+//! coaching from Claude. Press Enter to put the fix back.
 
+mod bubble;
 mod claude;
 mod input;
 mod prompts;
@@ -15,10 +17,69 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WindowEvent,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
-use tauri_plugin_global_shortcut::ShortcutState;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-pub const HOTKEY: &str = "ctrl+shift+g";
-pub const HOTKEY_LABEL: &str = "Ctrl+Shift+G";
+/// Turn "ctrl+shift+g" into "Ctrl+Shift+G" for display.
+pub fn hotkey_label(hotkey: &str) -> String {
+    hotkey
+        .split('+')
+        .map(|part| {
+            let p = part.trim();
+            match p.to_ascii_lowercase().as_str() {
+                "ctrl" | "control" => "Ctrl".to_string(),
+                "shift" => "Shift".to_string(),
+                "alt" | "option" => "Alt".to_string(),
+                "super" | "win" | "meta" | "cmd" | "command" => "Win".to_string(),
+                lower => {
+                    let key = lower
+                        .strip_prefix("key")
+                        .or_else(|| lower.strip_prefix("digit"))
+                        .filter(|k| k.len() == 1)
+                        .unwrap_or(lower);
+                    let mut c = key.chars();
+                    match c.next() {
+                        Some(first) => first.to_uppercase().collect::<String>() + c.as_str(),
+                        None => String::new(),
+                    }
+                }
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+/// Check that a hotkey is usable: it must parse and include Ctrl, Alt or Win,
+/// so it can't hijack ordinary typing.
+fn parse_hotkey(hotkey: &str) -> Result<Shortcut, String> {
+    let lower = hotkey.trim().to_ascii_lowercase();
+    let has_modifier = lower
+        .split('+')
+        .any(|p| matches!(p.trim(), "ctrl" | "control" | "alt" | "super" | "win" | "meta"));
+    if !has_modifier {
+        return Err("Use Ctrl, Alt or Win in the hotkey, like Ctrl+Shift+Space.".into());
+    }
+    lower
+        .parse::<Shortcut>()
+        .map_err(|_| format!("TONIQ can't use {} as a hotkey.", hotkey_label(hotkey)))
+}
+
+/// Swap the global hotkey. If the new one can't be registered (often because
+/// another app already owns it), the old one is put back.
+fn register_hotkey(app: &AppHandle, new: &str, old: Option<&str>) -> Result<(), String> {
+    let shortcut = parse_hotkey(new)?;
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    if gs.register(shortcut).is_err() {
+        if let Some(old) = old.and_then(|o| parse_hotkey(o).ok()) {
+            let _ = gs.register(old);
+        }
+        return Err(format!(
+            "{} is already used by Windows or another app. Try a different one.",
+            hotkey_label(new)
+        ));
+    }
+    Ok(())
+}
 
 #[derive(Default)]
 struct AppState {
@@ -89,7 +150,7 @@ fn get_settings(app: AppHandle) -> SettingsView {
     SettingsView {
         settings: settings::load(&app),
         has_key: settings::api_key().is_some(),
-        hotkey: HOTKEY_LABEL.into(),
+        hotkey: hotkey_label(&settings::load(&app).hotkey),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         max_chars: claude::MAX_CHARS,
     }
@@ -97,7 +158,11 @@ fn get_settings(app: AppHandle) -> SettingsView {
 
 #[tauri::command]
 fn save_settings(app: AppHandle, settings: settings::Settings) -> Result<(), String> {
+    // The hotkey only changes through set_hotkey, which checks it first.
+    let mut settings = settings;
+    settings.hotkey = settings::load(&app).hotkey;
     settings::save(&app, &settings)?;
+    bubble::set_enabled(settings.selection_button);
     let _ = app.emit("toniq:mode", settings.mode.clone());
     Ok(())
 }
@@ -126,6 +191,20 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
     Ok(launcher.is_enabled().unwrap_or(enabled))
 }
 
+/// Change the hotkey. Returns the new label, like "Ctrl+Shift+Space".
+#[tauri::command]
+fn set_hotkey(app: AppHandle, hotkey: String) -> Result<String, String> {
+    let hotkey = hotkey.trim().to_ascii_lowercase();
+    let mut s = settings::load(&app);
+    if hotkey == s.hotkey {
+        return Ok(hotkey_label(&hotkey));
+    }
+    register_hotkey(&app, &hotkey, Some(&s.hotkey))?;
+    s.hotkey = hotkey;
+    settings::save(&app, &s)?;
+    Ok(hotkey_label(&s.hotkey))
+}
+
 #[tauri::command]
 fn open_settings(app: AppHandle) {
     show_settings(&app);
@@ -142,6 +221,7 @@ fn show_settings(app: &AppHandle) {
 }
 
 fn show_popup(app: &AppHandle) {
+    bubble::hide();
     let Some(win) = app.get_webview_window("popup") else { return };
 
     // Open the popup next to the mouse, kept fully on screen.
@@ -165,7 +245,8 @@ fn show_popup(app: &AppHandle) {
     let _ = win.set_focus();
 }
 
-fn on_hotkey(app: &AppHandle) {
+/// Runs for the hotkey and for a click on the TONIQ button.
+pub(crate) fn on_hotkey(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let state = app.state::<AppState>();
@@ -209,7 +290,7 @@ fn set_mode(app: &AppHandle, mode: &str) {
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let hint = MenuItem::with_id(app, "hint", format!("Highlight text, then press {HOTKEY_LABEL}"), false, None::<&str>)?;
+    let hint = MenuItem::with_id(app, "hint", "Highlight text, then click the TONIQ button", false, None::<&str>)?;
     let general = MenuItem::with_id(app, "mode_general", "Mode: General", true, None::<&str>)?;
     let sales = MenuItem::with_id(app, "mode_sales", "Mode: Sales", true, None::<&str>)?;
     let service = MenuItem::with_id(app, "mode_service", "Mode: Service", true, None::<&str>)?;
@@ -224,7 +305,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     )?;
 
     let mut tray = TrayIconBuilder::with_id("toniq")
-        .tooltip(format!("TONIQ: highlight text and press {HOTKEY_LABEL}"))
+        .tooltip("TONIQ: highlight text to check it")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "mode_general" => set_mode(app, "general"),
@@ -243,9 +324,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The hotkey itself is registered in setup, from the user's settings.
     let shortcuts = tauri_plugin_global_shortcut::Builder::new()
-        .with_shortcuts([HOTKEY])
-        .expect("invalid hotkey")
         .with_handler(|app, _shortcut, event| {
             if event.state == ShortcutState::Pressed {
                 on_hotkey(app);
@@ -270,6 +350,7 @@ pub fn run() {
             save_api_key,
             test_api_key,
             set_autostart,
+            set_hotkey,
             open_settings
         ])
         // Closing a window only hides it. TONIQ keeps running in the tray.
@@ -281,6 +362,19 @@ pub fn run() {
         })
         .setup(|app| {
             build_tray(app.handle())?;
+
+            let mut s = settings::load(app.handle());
+            if register_hotkey(app.handle(), &s.hotkey, None).is_err() && s.hotkey != settings::DEFAULT_HOTKEY {
+                // A saved hotkey that no longer works falls back to the default.
+                if register_hotkey(app.handle(), settings::DEFAULT_HOTKEY, None).is_ok() {
+                    s.hotkey = settings::DEFAULT_HOTKEY.into();
+                    let _ = settings::save(app.handle(), &s);
+                }
+            }
+
+            bubble::set_enabled(s.selection_button);
+            bubble::start(app.handle());
+
             if settings::api_key().is_none() {
                 show_settings(app.handle());
             }
